@@ -160,10 +160,10 @@ once. A field with no active components has zero RMS.
 |-------|----------|----------------------|
 | Fluid momentum | Nonlinear momentum RHS [N] | `max(1e-10, 1e-5 * initial_norm[0])` |
 | Continuity | Nonlinear continuity RHS [m^3/s] | `max(1e-13, 1e-5 * initial_norm[1])` |
-| Solid momentum | Nonlinear momentum RHS [N] | `max(1e-7, 1e-5 * initial_norm[2])` |
-| Interface | Endpoint-velocity difference [m/s] | `1e-8` |
+| Solid momentum | Nonlinear momentum RHS [N] | `max(1e-8, 1e-5 * initial_norm[2])` |
+| Interface | Endpoint-velocity difference [m/s] | `max(1e-8, 1e-5 * initial_norm[3])` |
 
-The first three references are saved inside `CheckNRConvergence()` at
+All four references are saved inside `CheckNRConvergence()` at
 `NR_it == 0`. All four RMS comparisons must meet their thresholds.
 The loop allows 100 Newton corrections; a failed check at `NR_it == 100`
 aborts before another solve. `Monolithic_NR` and `Monolithic_converge` log the
@@ -239,23 +239,26 @@ geometric interface at `phi_s = 0.5`.
 `InterfaceSDF::Evaluate()` uses the same background shape functions to
 interpolate `phi_s(x) = 0.5 + sum_i N_i(x) * (phi_s,i - 0.5)` and its
 physical gradient `g = grad(phi_s)(x)`. Subtracting 0.5 before interpolation
-preserves a constant 0.5 field. For a centre with `phi_s(x) > 0.5` and a
-finite gradient with `||g|| > 1e-12 / min(dxy)`,
-`InterfaceSDF::FindSurfacePoint()` applies one update along decreasing solid phase.
+preserves a constant 0.5 field. The required clearance `c` is half the fluid
+particle spacing, `0.5 * (vol / prod(dxy over one-element directions))^(1/n_active)`,
+so a corrected fluid particle touches the solid edge instead of overlapping
+the outer solid particle layer. For a centre with a finite gradient
+`||g|| > 1e-12 / min(dxy)` and depth `d = (phi_s(x) - 0.5) / ||g|| + c > 0`,
+`InterfaceSDF::PushOutPoint()` applies one update along decreasing solid phase.
 
 ```text
-x_corrected = clamp(x - (phi_s(x) - 0.5) * g / dot(g, g), xyminw, xymaxw)
+x_corrected = clamp(x - d * g / ||g||, xyminw, xymaxw)
 ```
 
 The clamp bounds each corrected coordinate by the global mesh. The update
 linearizes the phase field at the original centre. Curvature or clipping can
-leave a residual at the corrected location. Centres on the fluid side, or
-with an unusable gradient, keep their coordinates.
+leave a residual at the corrected location. Centres farther than `c` outside
+phi_s = 0.5, or with an unusable gradient, keep their coordinates.
 
 A rank evaluates centres inside its own elements locally. For a centre in the
 global mesh that belongs to another rank, the current partition regions identify
 the owner. An independent `ParticleCommunication` instance exchanges query
-counts with `MPI_Alltoall` and sends coordinates with `PointVarSendrecv()`.
+counts with `MPI_Alltoall` and sends coordinates and clearances with `PointVarSendrecv()`.
 The owning rank evaluates each query and returns the resulting coordinates
 in the same order. The originating rank writes them back, then the driver's
 fluid `MoveParticle()` migrates full particle state using the resulting positions.

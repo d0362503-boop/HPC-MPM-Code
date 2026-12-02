@@ -78,13 +78,15 @@ void MaterialPoint::ConstrainPSTBoundaryDisplacement(const std::array<double, 3>
     for (int i = 0; i < 3; i++) {
         const bool near_lower_wall = particle_coord[i] - mesh.xyminw[i] < mesh.dxy[i];
         const bool near_upper_wall = mesh.xymaxw[i] - particle_coord[i] < mesh.dxy[i];
-        if (near_lower_wall || near_upper_wall) { disp_corr[i] = 0.0e0; }
+        // Block only motion into the wall; shifting away from it stays allowed.
+        if ((near_lower_wall && disp_corr[i] < 0.0e0) || (near_upper_wall && disp_corr[i] > 0.0e0)) { disp_corr[i] = 0.0e0; }
     }
 
     return;
 }
 
-std::vector<std::array<double, 3>> MaterialPoint::PairwiseRepulsivePST(const std::vector<std::array<double, 3>> &displ) {
+std::vector<std::array<double, 3>> MaterialPoint::PairwiseRepulsivePST(const std::vector<std::array<double, 3>> &displ,
+                                                                       const std::vector<double> &nvof_solid) {
     const Mesh &mesh = this->grid_.mesh;
     const Partition &part = this->grid_.part;
     const RunParams &params = this->params_;
@@ -95,11 +97,11 @@ std::vector<std::array<double, 3>> MaterialPoint::PairwiseRepulsivePST(const std
     // -------------------------------------------------------------------------
     // 1. Surface particle normals
     // -------------------------------------------------------------------------
-    this->CalNodalUnitNormal();
+    // this->CalNodalUnitNormal();
 
-    std::vector<std::array<double, 3>> particle_normal;
-    std::vector<double> surface_weight;
-    this->CalPointUnitNormal(particle_normal, surface_weight);
+    // std::vector<std::array<double, 3>> particle_normal;
+    // std::vector<double> surface_weight;
+    // this->CalPointUnitNormal(particle_normal, surface_weight);
 
     // -------------------------------------------------------------------------
     // 2. Ghost particle communication
@@ -290,7 +292,41 @@ std::vector<std::array<double, 3>> MaterialPoint::PairwiseRepulsivePST(const std
     }
 
     // -------------------------------------------------------------------------
-    // 5. Interface and wall tangential projection
+    // 5. Grid volume-fraction shift (Fickian shift, Lind et al. 2012)
+    //    C_i = (nvof_i + nvof_solid_i) / nvol_i from the step-start P2G; d = -alpha dx^2 grad E.
+    //    Counting the solid volume makes fluid packed against a solid over-full, so it is pushed away.
+    //    Only the excess E = max(C - 1, 0) acts: under-filled regions (free surface) do not attract.
+    // -------------------------------------------------------------------------
+    const ControlMesh &cmesh = this->grid_.cmesh;
+    constexpr double alpha_grid = 0.5e0;
+    const double grid_coef = -alpha_grid * mesh.dxy[0] * mesh.dxy[0];
+
+    std::vector<double> conc(cmesh.nodec, 0.0e0);
+    for (int i = 0; i < cmesh.nodec; i++) {
+        const double vof = this->nvof[i] + (nvof_solid.empty() ? 0.0e0 : nvof_solid[i]);
+        if (cmesh.nvol[i] > 0.0e0) { conc[i] = vof / cmesh.nvol[i]; }
+    }
+
+    int nenode;
+    std::vector<int> ncm;
+    std::vector<double> sf;
+    std::vector<std::array<double, 3>> dsf;
+    for (int m = 0; m < mesh.nelem; m++) {
+        int pid = this->idepf[m];
+        while (pid != -1) {
+            MakeSF(this->grid_, m, this->coord[pid], ncm, nenode, sf, dsf);
+            std::array<double, 3> grad_e{};
+            for (int ni = 0; ni < nenode; ni++) {
+                const double e = std::max(conc[ncm[ni]] - 1.0e0, 0.0e0);
+                for (int i = 0; i < 3; i++) { grad_e[i] += dsf[ni][i] * e; }
+            }
+            for (int i = 0; i < 3; i++) { disp_corr[pid][i] += grid_coef * grad_e[i]; }
+            pid = this->idp2p[pid];
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Wall constraint (no motion into the wall) and advection-based limiter
     // -------------------------------------------------------------------------
     for (int n = 0; n < this->num; n++) {
         this->ConstrainPSTBoundaryDisplacement(this->coord[n], disp_corr[n]);

@@ -31,6 +31,9 @@ class StabilizedMPM : public MaterialPoint, public NonlinearProblem {
     std::vector<int> blocks; // target scalar block indices
     int rhs_start;           // first target component index
 
+    // Solid control-point volume added to the PST volume fraction (empty without a solid phase)
+    std::vector<double> nvof_solid;
+
     /**
      * @brief Configure the MPM Navier-Stokes system and inflow buffer on this rank's grid.
      * @param grid   Grid of this rank (background mesh, control points and partition).

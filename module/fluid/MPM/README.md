@@ -171,7 +171,13 @@ distinguished from closed-face crossings when reviewing results.
 
 Two particle-shifting strategies are implemented in `module/particle_shifting.cpp`:
 
-- **`PairwiseRepulsivePST()`** — currently active in `Node2Particle`.  Computes a pairwise repulsive correction between neighboring particles within a local support radius and returns a correction displacement.  It uses a uniform spatial-hash grid with cell size `dxy` and a 3×3×3 cell neighbor search to avoid the $O(N^2)$ all-pairs cost; per-particle `support = cbrt(vol[ip])` is still used for the actual distance filter and for deciding which boundary particles to send as MPI ghosts.
+- **`PairwiseRepulsivePST()`** — currently active in `Node2Particle`.  It adds a grid term
+  `-alpha dx^2 grad E` with `C = (nvof + nvof_solid)/nvol` (Fickian shifting after Lind et al. 2012,
+  `alpha = 0.5`) and the excess `E = max(C - 1, 0)`, so over-packed regions push particles out while
+  under-filled regions (the free surface) do not pull them in.  In MPM-MPM FSI `nvof_solid` is copied from the solid's step-start P2G
+  volume in `BeginNewtonStep`, so fluid packed against the solid is pushed away from it; in
+  fluid-only runs it stays empty and counts as zero.  Near domain faces only wall-ward normal components are removed; the
+  total shift is limited to `|displ|/10`.  The pairwise part:  Computes a pairwise repulsive correction between neighboring particles within a local support radius and returns a correction displacement.  It uses a uniform spatial-hash grid with cell size `dxy` and a 3×3×3 cell neighbor search to avoid the $O(N^2)$ all-pairs cost; per-particle `support = cbrt(vol[ip])` is still used for the actual distance filter and for deciding which boundary particles to send as MPI ghosts.
 - **`DeltaCorrectionPST()`** — alternative.  Builds a volume-deficit field on control points and returns a correction displacement that pushes particles away from over-dense regions.  Currently commented out in `Node2Particle`.
 
 ## Inflow Particles

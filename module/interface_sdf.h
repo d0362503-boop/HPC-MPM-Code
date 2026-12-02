@@ -29,13 +29,14 @@ class InterfaceSDF {
     double Evaluate(const std::array<double, 3> &point, std::array<double, 3> &gradient) const;
 
     /**
-     * @brief Apply one normal correction toward the original phi=0.5 level set.
+     * @brief Push a centre in one normal step to a clearance outside the phi=0.5 level set.
      * @param point Final fluid centre before geometric correction.
-     * @param surface_point Receives the corrected position clipped to the global mesh.
-     * @return Whether an interior centre with a usable phase gradient was corrected.
-     * @note A curved interface generally leaves a phase residual after this single update.
+     * @param clearance Required distance outside phi=0.5 (half the fluid particle spacing) [m].
+     * @param pushed_point Receives the corrected position clipped to the global mesh.
+     * @return Whether a centre closer than the clearance, with a usable phase gradient, was moved.
+     * @note The distance is the linearized (phi - 0.5) / |grad phi|; curvature leaves a small residual.
      */
-    bool FindSurfacePoint(const std::array<double, 3> &point, std::array<double, 3> &surface_point) const;
+    bool PushOutPoint(const std::array<double, 3> &point, double clearance, std::array<double, 3> &pushed_point) const;
 
   private:
     const Grid &grid_;              // rank grid of the coefficients

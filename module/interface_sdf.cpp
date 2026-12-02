@@ -39,21 +39,23 @@ double InterfaceSDF::Evaluate(const std::array<double, 3> &point, std::array<dou
     return 0.5 + level;
 }
 
-bool InterfaceSDF::FindSurfacePoint(const std::array<double, 3> &point,
-                                    std::array<double, 3> &surface_point) const {
+bool InterfaceSDF::PushOutPoint(const std::array<double, 3> &point, double clearance,
+                                std::array<double, 3> &pushed_point) const {
     std::array<double, 3> gradient;
     const double level = this->Evaluate(point, gradient) - 0.5;
-    if (!(level > 0.0)) return false;
 
-    const double gradient_squared = DotVec3(gradient, gradient);
+    const double gradient_norm = std::sqrt(DotVec3(gradient, gradient));
     const Mesh &mesh = this->grid_.mesh;
     const double min_spacing = *std::min_element(mesh.dxy.begin(), mesh.dxy.end());
-    const double min_gradient = 1.0e-12 / min_spacing;
-    if (!std::isfinite(gradient_squared) || gradient_squared <= min_gradient * min_gradient) return false;
+    if (!std::isfinite(gradient_norm) || gradient_norm <= 1.0e-12 / min_spacing) return false;
 
-    const double scale = level / gradient_squared;
+    // Depth inside the clearance surface: linearized distance past phi=0.5 plus the clearance.
+    const double depth = level / gradient_norm + clearance;
+    if (!(depth > 0.0)) return false;
+
+    const double scale = depth / gradient_norm;
     for (int d = 0; d < 3; ++d) {
-        surface_point[d] = std::clamp(point[d] - scale * gradient[d], mesh.xyminw[d], mesh.xymaxw[d]);
+        pushed_point[d] = std::clamp(point[d] - scale * gradient[d], mesh.xyminw[d], mesh.xymaxw[d]);
     }
     return true;
 }

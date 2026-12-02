@@ -59,8 +59,8 @@ void StabilizedFEM::BeginNewtonStep() {
     VectorAssign(cmesh.nodec, this->npres_k);
     this->r0r = 0.0e0;
 
-    std::copy(this->nvel.begin(), this->nvel.end(), this->nvel_k.begin());
-    std::copy(this->npres.begin(), this->npres.end(), this->npres_k.begin());
+    this->nvel_k = this->nvel;
+    this->npres_k = this->npres;
 
     return;
 }
@@ -324,22 +324,22 @@ void StabilizedFEM::AssembleSystem(CrsMat &mat, const std::vector<double> &adv_v
                     // --- Picard tangent dR/d(v^{n+1}, p^{n+1}); dτ/dv and (δv·∇)v are omitted ---
                     //     acceleration terms × c_m, all velocity and pressure terms × α_f.
                     //     blocks[4*r + c]: row r, column c in (u, v, w, p).
-                    mat.amat[ida + mat.block_id[this->blocks[0]]] += c_m * emd + af * (akg + su + scu); // u-u
-                    mat.amat[ida + mat.block_id[this->blocks[1]]] += af * (suv + scuv);                // u-v
-                    mat.amat[ida + mat.block_id[this->blocks[2]]] += af * (suw + scuw);                // u-w
-                    mat.amat[ida + mat.block_id[this->blocks[3]]] += af * esgu;                        // u-p
-                    mat.amat[ida + mat.block_id[this->blocks[4]]] += af * (svu + scvu);                // v-u
-                    mat.amat[ida + mat.block_id[this->blocks[5]]] += c_m * emd + af * (akg + sv + scv); // v-v
-                    mat.amat[ida + mat.block_id[this->blocks[6]]] += af * (svw + scvw);                // v-w
-                    mat.amat[ida + mat.block_id[this->blocks[7]]] += af * esgv;                        // v-p
-                    mat.amat[ida + mat.block_id[this->blocks[8]]] += af * (swu + scwu);                // w-u
-                    mat.amat[ida + mat.block_id[this->blocks[9]]] += af * (swv + scwv);                // w-v
+                    mat.amat[ida + mat.block_id[this->blocks[0]]] += c_m * emd + af * (akg + su + scu);  // u-u
+                    mat.amat[ida + mat.block_id[this->blocks[1]]] += af * (suv + scuv);                  // u-v
+                    mat.amat[ida + mat.block_id[this->blocks[2]]] += af * (suw + scuw);                  // u-w
+                    mat.amat[ida + mat.block_id[this->blocks[3]]] += af * esgu;                          // u-p
+                    mat.amat[ida + mat.block_id[this->blocks[4]]] += af * (svu + scvu);                  // v-u
+                    mat.amat[ida + mat.block_id[this->blocks[5]]] += c_m * emd + af * (akg + sv + scv);  // v-v
+                    mat.amat[ida + mat.block_id[this->blocks[6]]] += af * (svw + scvw);                  // v-w
+                    mat.amat[ida + mat.block_id[this->blocks[7]]] += af * esgv;                          // v-p
+                    mat.amat[ida + mat.block_id[this->blocks[8]]] += af * (swu + scwu);                  // w-u
+                    mat.amat[ida + mat.block_id[this->blocks[9]]] += af * (swv + scwv);                  // w-v
                     mat.amat[ida + mat.block_id[this->blocks[10]]] += c_m * emd + af * (akg + sw + scw); // w-w
-                    mat.amat[ida + mat.block_id[this->blocks[11]]] += af * esgw;                        // w-p
-                    mat.amat[ida + mat.block_id[this->blocks[12]]] += c_m * egtu + af * (Cowu + akpu);  // p-u
-                    mat.amat[ida + mat.block_id[this->blocks[13]]] += c_m * egtv + af * (Cowv + akpv);  // p-v
-                    mat.amat[ida + mat.block_id[this->blocks[14]]] += c_m * egtw + af * (Coww + akpw);  // p-w
-                    mat.amat[ida + mat.block_id[this->blocks[15]]] += af * elt;                         // p-p
+                    mat.amat[ida + mat.block_id[this->blocks[11]]] += af * esgw;                         // w-p
+                    mat.amat[ida + mat.block_id[this->blocks[12]]] += c_m * egtu + af * (Cowu + akpu);   // p-u
+                    mat.amat[ida + mat.block_id[this->blocks[13]]] += c_m * egtv + af * (Cowv + akpv);   // p-v
+                    mat.amat[ida + mat.block_id[this->blocks[14]]] += c_m * egtw + af * (Coww + akpw);   // p-w
+                    mat.amat[ida + mat.block_id[this->blocks[15]]] += af * elt;                          // p-p
 
                     // --- Residual RHS = -R: the same unscaled entries applied to
                     //     a^{n+α_m}, v^{n+α_f}, p^{n+α_f}, plus the body force below ---

@@ -56,9 +56,10 @@ class MPMMPMMonolithicFSI : public MaterialPoint, public NonlinearProblem {
     void SolveFSISystem(const TimeState &ts);
 
     /**
-     * @brief Apply one final-phase normal correction to penetrated fluid centres.
+     * @brief Push fluid centres out of the final solid phase in one normal step.
      * @note Call after both Node2Particle updates and solid MoveParticle, before fluid MoveParticle.
-     * Corrects phi>0.5 centres with a usable gradient once toward phi=0.5, within the global mesh.
+     * Centres closer than half a fluid particle spacing outside phi=0.5 (or inside it) are moved to that
+     * clearance, within the global mesh, so fluid and solid particle volumes do not overlap.
      * Flat-gradient centres are skipped. Curved interfaces retain the single-update approximation error.
      */
     void CorrectFluidPenetration();
@@ -178,8 +179,7 @@ class MPMMPMMonolithicFSI : public MaterialPoint, public NonlinearProblem {
 
     /**
      * @brief Check the updated nonlinear RHS and solid-fluid endpoint-velocity continuity.
-     * @param initial_norm Initial RMS residuals saved on iteration zero and used as relative references for the first three
-     * fields.
+     * @param initial_norm Initial RMS residuals saved on iteration zero and used as relative references for all four fields.
      * @param NR_it Current Newton iteration.
      * @param solver_it Krylov iterations in the last coupled linear solve.
      * @return Whether all field residuals meet tolerance.

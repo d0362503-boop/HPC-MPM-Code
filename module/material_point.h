@@ -366,9 +366,10 @@ class MaterialPoint {
                         const std::vector<std::array<double, 3>> &dsf) const noexcept;
 
     /**
-     * @brief Remove Cartesian boundary-normal shifts within one cell of the domain faces.
+     * @brief Remove Cartesian boundary-normal shifts toward the wall within one cell of the domain faces.
      * @param particle_coord Current material-point position used to identify Cartesian boundary cells.
-     * @param disp_corr Particle-shifting displacement with boundary-normal components removed in place.
+     * @param disp_corr Particle-shifting displacement; wall-ward normal components are removed in place,
+     *        components pointing away from the wall are kept.
      */
     void ConstrainPSTBoundaryDisplacement(const std::array<double, 3> &particle_coord, std::array<double, 3> &disp_corr) const;
 
@@ -387,16 +388,21 @@ class MaterialPoint {
     /**
      * @brief Compute a pairwise repulsive particle-shifting correction.
      *
-     * Based on the isotropic position correction in Ando et al.,
+     * Sum of the isotropic position correction in Ando et al.,
      * "Preserving Fluid Sheets with Adaptively Sampled Anisotropic Particles,"
-     * IEEE Transactions on Visualization and Computer Graphics, 2012,
-     * Sec. 5.2, Eq. (18).
+     * IEEE Transactions on Visualization and Computer Graphics, 2012, Sec. 5.2, Eq. (18),
+     * and a Fickian grid term -alpha dx^2 grad E (Lind et al., J. Comput. Phys. 231, 2012),
+     * where C = (nvof + nvof_solid) / nvol from the step-start P2G (alpha = 0.5) and E = max(C - 1, 0).
+     * Wall-ward normal components are removed near domain faces, then the shift is limited
+     * to |displ| / 10.
      *
      * @param displ Physical displacement of each particle over the step, before shifting.
      *              Each shift is capped at one tenth of this displacement's magnitude.
+     * @param nvof_solid Solid control-point volume of this step; empty (default) without a solid phase.
      * @return Correction displacement vector for each particle.
      */
-    std::vector<std::array<double, 3>> PairwiseRepulsivePST(const std::vector<std::array<double, 3>> &displ);
+    std::vector<std::array<double, 3>> PairwiseRepulsivePST(const std::vector<std::array<double, 3>> &displ,
+                                                            const std::vector<double> &nvof_solid = {});
     // ----------------------------------
 
     // ----- Control point variable -----

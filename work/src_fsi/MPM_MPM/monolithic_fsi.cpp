@@ -42,6 +42,8 @@ void MPMMPMMonolithicFSI::SolveFSISystem(const TimeState &ts) {
 void MPMMPMMonolithicFSI::BeginNewtonStep() {
     const ControlMesh &cmesh = this->grid_.cmesh;
 
+    this->fluid_.nvof_solid = this->solid_.nvof; // step-start solid volume for the fluid PST
+
     this->LumpedLagrangeMultiplier();
 
     this->BuildActiveDOFs();
@@ -152,12 +154,12 @@ bool MPMMPMMonolithicFSI::CheckNRConvergence(std::array<double, 4> &initial_norm
     const std::array<double, 4> absolute_tol = {1.0e-10, 1.0e-10, 1.0e-8, 1.0e-8};
     const std::array<double, 4> stats = this->ComputeNRResidualNorms();
 
-    // Fields 0..2: max(absolute_tol, 1e-5 * initial nonlinear residual RMS).
-    // Field 3: endpoint velocity RMS <= 1e-10 m/s, without interface weights.
+    // Each field: max(absolute_tol, 1e-5 * initial nonlinear residual RMS).
+    // Field 3 is the endpoint velocity RMS, without interface weights.
     bool converged = true;
     for (int field = 0; field < 4; field++) {
-        if (NR_it == 0 && field < 3) { initial_norm[field] = stats[field]; }
-        const double tolerance = field == 3 ? absolute_tol[field] : std::max(absolute_tol[field], 1.0e-5 * initial_norm[field]);
+        if (NR_it == 0) { initial_norm[field] = stats[field]; }
+        const double tolerance = std::max(absolute_tol[field], 1.0e-5 * initial_norm[field]);
         converged = converged && stats[field] <= tolerance;
     }
 

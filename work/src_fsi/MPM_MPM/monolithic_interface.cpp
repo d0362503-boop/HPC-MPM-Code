@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <mpi.h>
 #include <utility>
 #include <vector>
@@ -108,14 +109,26 @@ void MPMMPMMonolithicFSI::CorrectFluidPenetration() {
     for (int n = 0; n < cmesh.nodec; ++n) { final_phi[n] = std::clamp(final_phi[n] / cmesh.nvol[n], 0.0, 1.0); }
     const interface_geometry::InterfaceSDF interface(this->grid_, std::move(final_phi));
 
+    // Half the fluid particle spacing; one-element directions hold a single particle layer.
+    int nactive = 0;
+    double layer = 1.0e0;
+    for (int d = 0; d < 3; ++d) {
+        if (mesh.xyelemw[d] > 1) {
+            ++nactive;
+        } else {
+            layer *= mesh.dxy[d];
+        }
+    }
+    auto clearance = [&](double vol) { return 0.5e0 * std::pow(vol / layer, 1.0e0 / double(nactive)); };
+
     const auto &regions = part.regions;
     std::vector<std::vector<int>> send_ids(nprocs);
     for (int pid = 0; pid < this->fluid_.num; ++pid) {
         auto &point = this->fluid_.coord[pid];
         int cell;
         if (LocateLocalElement(mesh, point, cell)) {
-            std::array<double, 3> surface_point;
-            if (interface.FindSurfacePoint(point, surface_point)) { point = surface_point; }
+            std::array<double, 3> pushed_point;
+            if (interface.PushOutPoint(point, clearance(this->fluid_.vol[pid]), pushed_point)) { point = pushed_point; }
             continue;
         }
         std::array<int, 3> global_cell;
@@ -142,19 +155,23 @@ void MPMMPMMonolithicFSI::CorrectFluidPenetration() {
 
     std::vector<int> query_particles;
     std::vector<std::array<double, 3>> send, receive;
+    std::vector<double> send_clear, receive_clear;
     int receive_count = 0;
     for (int rank = 0; rank < nprocs; ++rank) {
         for (int pid : send_ids[rank]) {
             query_particles.push_back(pid);
             send.push_back(this->fluid_.coord[pid]);
+            send_clear.push_back(clearance(this->fluid_.vol[pid]));
         }
         receive_count += query_comm.nrp[rank];
     }
     receive.resize(receive_count);
+    receive_clear.resize(receive_count);
     query_comm.PointVarSendrecv(send, receive, 1);
-    for (auto &point : receive) {
-        std::array<double, 3> surface_point;
-        if (interface.FindSurfacePoint(point, surface_point)) { point = surface_point; }
+    query_comm.PointVarSendrecv(send_clear, receive_clear, 1);
+    for (int i = 0; i < receive_count; ++i) {
+        std::array<double, 3> pushed_point;
+        if (interface.PushOutPoint(receive[i], receive_clear[i], pushed_point)) { receive[i] = pushed_point; }
     }
 
     // Reply in the same peer order, with the communication counts reversed.
