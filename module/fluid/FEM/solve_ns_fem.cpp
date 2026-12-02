@@ -213,11 +213,6 @@ void StabilizedFEM::AssembleSystem(CrsMat &mat, const std::vector<double> &adv_v
         nvel_af[n] = af0 * this->nvel[n] + af * this->nvel_k[n];
     }
 
-    std::vector<double> npres_af(cmesh.nodec);
-    for (int n = 0; n < cmesh.nodec; n++) { //
-        npres_af[n] = af0 * this->npres[n] + af * this->npres_k[n];
-    }
-
     double weight = (mesh.dxy[0] * mesh.dxy[1] * mesh.dxy[2]) / (params.npxye[0] * params.npxye[1] * params.npxye[2]);
 
     int nenode;
@@ -322,32 +317,32 @@ void StabilizedFEM::AssembleSystem(CrsMat &mat, const std::vector<double> &adv_v
                     double scwv = weight * dsfi3 * dsfj2 * rhof * t2;
 
                     // --- Picard tangent dR/d(v^{n+1}, p^{n+1}); dτ/dv and (δv·∇)v are omitted ---
-                    //     acceleration terms × c_m, all velocity and pressure terms × α_f.
+                    //     acceleration terms × c_m, velocity terms × α_f, pressure terms × 1.
                     //     blocks[4*r + c]: row r, column c in (u, v, w, p).
                     mat.amat[ida + mat.block_id[this->blocks[0]]] += c_m * emd + af * (akg + su + scu); // u-u
                     mat.amat[ida + mat.block_id[this->blocks[1]]] += af * (suv + scuv);                // u-v
                     mat.amat[ida + mat.block_id[this->blocks[2]]] += af * (suw + scuw);                // u-w
-                    mat.amat[ida + mat.block_id[this->blocks[3]]] += af * esgu;                        // u-p
+                    mat.amat[ida + mat.block_id[this->blocks[3]]] += esgu;                        // u-p
                     mat.amat[ida + mat.block_id[this->blocks[4]]] += af * (svu + scvu);                // v-u
                     mat.amat[ida + mat.block_id[this->blocks[5]]] += c_m * emd + af * (akg + sv + scv); // v-v
                     mat.amat[ida + mat.block_id[this->blocks[6]]] += af * (svw + scvw);                // v-w
-                    mat.amat[ida + mat.block_id[this->blocks[7]]] += af * esgv;                        // v-p
+                    mat.amat[ida + mat.block_id[this->blocks[7]]] += esgv;                        // v-p
                     mat.amat[ida + mat.block_id[this->blocks[8]]] += af * (swu + scwu);                // w-u
                     mat.amat[ida + mat.block_id[this->blocks[9]]] += af * (swv + scwv);                // w-v
                     mat.amat[ida + mat.block_id[this->blocks[10]]] += c_m * emd + af * (akg + sw + scw); // w-w
-                    mat.amat[ida + mat.block_id[this->blocks[11]]] += af * esgw;                        // w-p
+                    mat.amat[ida + mat.block_id[this->blocks[11]]] += esgw;                        // w-p
                     mat.amat[ida + mat.block_id[this->blocks[12]]] += c_m * egtu + af * (Cowu + akpu);  // p-u
                     mat.amat[ida + mat.block_id[this->blocks[13]]] += c_m * egtv + af * (Cowv + akpv);  // p-v
                     mat.amat[ida + mat.block_id[this->blocks[14]]] += c_m * egtw + af * (Coww + akpw);  // p-w
-                    mat.amat[ida + mat.block_id[this->blocks[15]]] += af * elt;                         // p-p
+                    mat.amat[ida + mat.block_id[this->blocks[15]]] += elt;                         // p-p
 
                     // --- Residual RHS = -R: the same unscaled entries applied to
-                    //     a^{n+α_m}, v^{n+α_f}, p^{n+α_f}, plus the body force below ---
+                    //     a^{n+α_m}, v^{n+α_f}, p^{n+1}, plus the body force below ---
 
                     const double u_af = nvel_af[njd + cmesh.nuc];
                     const double v_af = nvel_af[njd + cmesh.nvc];
                     const double w_af = nvel_af[njd + cmesh.nwc];
-                    const double p_af = npres_af[njd];
+                    const double p_np1 = this->npres_k[njd];
 
                     const double au_am = naccel_am[njd + cmesh.nuc];
                     const double av_am = naccel_am[njd + cmesh.nvc];
@@ -357,25 +352,25 @@ void StabilizedFEM::AssembleSystem(CrsMat &mat, const std::vector<double> &adv_v
                     mat.b_rhs[nid + offsets[0]] += -(akg + su + scu) * u_af //
                                                    - (suv + scuv) * v_af    //
                                                    - (suw + scuw) * w_af    //
-                                                   - esgu * p_af - emd * au_am;
+                                                   - esgu * p_np1 - emd * au_am;
 
                     // y-momentum
                     mat.b_rhs[nid + offsets[1]] += -(akg + sv + scv) * v_af //
                                                    - (svu + scvu) * u_af    //
                                                    - (svw + scvw) * w_af    //
-                                                   - esgv * p_af - emd * av_am;
+                                                   - esgv * p_np1 - emd * av_am;
 
                     // z-momentum
                     mat.b_rhs[nid + offsets[2]] += -(akg + sw + scw) * w_af //
                                                    - (swu + scwu) * u_af    //
                                                    - (swv + scwv) * v_af    //
-                                                   - esgw * p_af - emd * aw_am;
+                                                   - esgw * p_np1 - emd * aw_am;
 
                     // continuity / pressure
                     mat.b_rhs[nid + offsets[3]] += -(Cowu + akpu) * u_af  //
                                                    - (Cowv + akpv) * v_af //
                                                    - (Coww + akpw) * w_af //
-                                                   - elt * p_af - (egtu * au_am + egtv * av_am + egtw * aw_am);
+                                                   - elt * p_np1 - (egtu * au_am + egtv * av_am + egtw * aw_am);
                 }
                 mat.b_rhs[nid + offsets[0]] += fg * fx;
                 mat.b_rhs[nid + offsets[1]] += fg * fy;

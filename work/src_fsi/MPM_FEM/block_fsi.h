@@ -30,6 +30,14 @@ class FSIFluid : public stabilizedfem::StabilizedFEM {
 
   protected:
     /**
+     * @brief Assemble momentum and continuity with solid-region compressibility.
+     * @param mat Coupled velocity-pressure system.
+     * @param adv_vel Convecting nodal velocity at the fluid evaluation time.
+     * @param ts Applied load and physical time of this step.
+     */
+    void AssembleSystem(CrsMat &mat, const std::vector<double> &adv_vel, const TimeState &ts) override;
+
+    /**
      * @brief Apply fluid BCs and the solid interface velocity to the n+1 Newton iterate.
      * @param ts Current time state; its load factor `facl` scales the prescribed values.
      */
@@ -39,6 +47,7 @@ class FSIFluid : public stabilizedfem::StabilizedFEM {
 class FSISolid : public implicitmpm::ImplicitSolidMPM {
   public:
     MPMFEMBlockFSI &fsi_; // Reference back to the FSI coordinator
+    double bulk_modulus_ = 0.0e0; // solid bulk modulus (Pa)
 
     /**
      * @brief Bind to the FSI coordinator and share its grid and run parameters.
@@ -46,20 +55,11 @@ class FSISolid : public implicitmpm::ImplicitSolidMPM {
      */
     explicit FSISolid(MPMFEMBlockFSI &fsi);
 
-    double ComputeNRLumpedMassMat(int pid, double sfi) const noexcept override;
+    /// Set the coupling bulk modulus from the first deformable solid material.
+    void SetBulkModulus();
 
     /**
-     * @brief Nodal external force from one solid particle: body force on the solid plus
-     *        added fluid mass, and the particle traction force.
-     * @param pid Solid particle index.
-     * @param sfi Shape-function value of the node at the particle.
-     * @param ts Current time state; its load factor `facl` scales the body force.
-     * @return Force contribution of this particle to the node.
-     */
-    std::array<double, 3> ComputeExternalForce(int pid, double sfi, const TimeState &ts) const noexcept override;
-
-    /**
-     * @brief Add solid inertia, added-mass inertia and FSI forces to the RHS.
+     * @brief Add solid inertia and diffuse interface traction to the RHS.
      * @param mat System receiving the solid momentum residual.
      * @param naccel Nodal acceleration at the inertia evaluation time level.
      * @param offsets RHS offsets for the x, y and z momentum components.
@@ -79,11 +79,11 @@ class MPMFEMBlockFSI {
     FSISolid solid_;
 
     // Block-iteration control
-    const int max_block_iter = 100;
-    const double phi_cut = 0.25e0;
+    static constexpr int max_block_iter = 50;
+    static constexpr double phi_cut = 0.15e0;
     double relax_omega = 0.1e0;
-    const double tol_ref = 1.0e-3;
-    const double tol_abs = 1.0e-6;
+    static constexpr double tol_ref = 1.0e-3;
+    static constexpr double tol_abs = 1.0e-6;
 
     // -----------------------------------------------------------------
     // Constructor: pass *this to sub-solvers
@@ -93,10 +93,8 @@ class MPMFEMBlockFSI {
      * @param grid   Grid of this rank, shared by fluid and solid.
      * @param params Run parameters of this run.
      */
-    MPMFEMBlockFSI(const Grid &grid, const RunParams &params)
-        : grid_(grid), params_(params), fluid_(*this), solid_(*this) {}
+    MPMFEMBlockFSI(const Grid &grid, const RunParams &params) : grid_(grid), params_(params), fluid_(*this), solid_(*this) {}
 
-    std::vector<double> added_mass;
     std::vector<double> nfsi_force;
 
     /**

@@ -9,6 +9,7 @@
 #include <iostream>
 #include <vector>
 
+#include "module/cal_mat.h"
 #include "module/dataset.h"
 #include "module/fluid/FEM/stabilized_fem.h"
 #include "module/mesh.h"
@@ -23,17 +24,16 @@ using namespace mpmfemblockfsi;
 
 FSIFluid::FSIFluid(MPMFEMBlockFSI &fsi) : StabilizedFEM(fsi.grid_, fsi.params_), fsi_(fsi) {}
 
-FSISolid::FSISolid(MPMFEMBlockFSI &fsi) : ImplicitSolidMPM(fsi.grid_, fsi.params_), fsi_(fsi) {}
+FSISolid::FSISolid(MPMFEMBlockFSI &fsi) : ImplicitSolidMPM(fsi.grid_, fsi.params_), fsi_(fsi) {
+    this->implicit_.integrator_.ode_order = 1;
+}
 
 void MPMFEMBlockFSI::DetectFSIInterface() {
     const ControlMesh &cmesh = this->grid_.cmesh;
 
     VectorAssign(cmesh.nodec, this->fsi_intf.nbc);
-    VectorAssign(cmesh.nodec, this->solid_.nphi);
     this->fsi_intf.ibc = 0;
     for (int n = 0; n < cmesh.nodec; n++) {
-        this->solid_.nphi[n] = this->solid_.nvof[n] / cmesh.nvol[n];
-        this->solid_.nphi[n] = std::clamp(this->solid_.nphi[n], 0.0e0, 1.0e0);
         if (this->solid_.nphi[n] > this->phi_cut) { this->fsi_intf.nbc[this->fsi_intf.ibc++] = n; }
     }
 
@@ -64,10 +64,11 @@ void MPMFEMBlockFSI::SolveFSISystem(const TimeState &ts) {
     int num = this->fsi_intf.ibc;
     double r0r_fsi_ref = 0.0e0;
     std::vector<double> nvel_k(cmesh.nodec * 3), naccel_k(cmesh.nodec * 3), //
-        r_k_old(num * 3, 0.0e0), r_k_older(num * 3, 0.0e0),     //
-        u_s_old(num * 3, 0.0e0), u_s_older(num * 3, 0.0e0);
+        r_k_old(num * 3, 0.0e0), r_k_older(num * 3, 0.0e0),                 //
+        u_s_older(num * 3, 0.0e0);
 
     this->UpdateFSIInterfaceBC();
+    std::vector<double> u_s_old = this->fsi_intf.fbc;
 
     this->fluid_.NS_.force_rebuild_next_ = true;
     this->solid_.SM_.force_rebuild_next_ = true;
@@ -81,11 +82,11 @@ void MPMFEMBlockFSI::SolveFSISystem(const TimeState &ts) {
 
         this->solid_.implicit_.ComputeNodeVelAccelFromDispl(this->solid_, nvel_k, naccel_k);
 
+        if (this->CheckBlockConvergence(block_it, nvel_k, r0r_fsi_ref)) { break; }
+
         Anderson_relaxation_M1(this->grid_, block_it, u_s_old, nvel_k, r_k_old, this->fsi_intf);
         // Aitken_relaxation(this->grid_, block_it, this->relax_omega, nvel_k, r_k_old, this->fsi_intf);
         // Anderson_relaxation_M2(this->grid_, block_it, nvel_k, u_s_old, u_s_older, r_k_old, r_k_older, this->fsi_intf);
-
-        if (this->CheckBlockConvergence(block_it, nvel_k, r0r_fsi_ref)) { break; }
     }
 
     this->fluid_.CommitNodalSolution();
@@ -107,11 +108,11 @@ bool MPMFEMBlockFSI::CheckBlockConvergence(int block_it, const std::vector<doubl
     const double rtr_ref = (r0r_ref > 1.0e-12) ? (rkr_ref / r0r_ref) : 0.0e0;
 
     // --- Convergence check ---
-    if (rtr_ref < this->tol_ref || r0r_ref < this->tol_ref || rtr_abs < this->tol_abs) {
+    if (rtr_abs < this->tol_abs || (block_it > 0 && rkr_ref < this->tol_ref * r0r_ref)) {
         if (myrank == 0) {
-            std::cout << "Block_converge:" << std::setw(10) << block_it  //
-                      << std::setw(15) << std::scientific << rtr_ref     //
-                      << std::setw(15) << std::scientific << r0r_ref     //
+            std::cout << "Block_converge:" << std::setw(10) << block_it //
+                      << std::setw(15) << std::scientific << rtr_ref    //
+                      << std::setw(15) << std::scientific << r0r_ref    //
                       << std::setw(15) << std::scientific << rtr_abs << "\n";
         }
         return true;
@@ -159,7 +160,7 @@ void MPMFEMBlockFSI::CalFSIResidual(double &rtr_ref, double &rtr_dof, const std:
     MPI_Allreduce(MPI_IN_PLACE, &intf_num, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 
     rtr_ref = std::sqrt(norm);
-    rtr_dof = std::sqrt(norm / intf_num);
+    rtr_dof = intf_num > 0.0e0 ? std::sqrt(norm / intf_num) : 0.0e0;
 
     return;
 }
@@ -270,35 +271,13 @@ void MPMFEMBlockFSI::CalFSIForce() {
     std::vector<double> sf;
     std::vector<std::array<double, 3>> dsf;
 
-    VectorAssign(cmesh.nodec, this->added_mass);
-    for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->solid_.idepf[m];
-        while (pid != -1) {
-            std::array<double, 3> xyp = this->solid_.coord[pid];
-            MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
-
-            for (int ni = 0; ni < nenode; ni++) {
-                int nid = ncm[ni];
-                double sfi = sf[ni];
-                // --- water nodal mass ---
-                this->added_mass[nid] += sfi * this->fluid_.rhol * this->solid_.vol[pid];
-            }
-            pid = this->solid_.idp2p[pid];
-        }
-    }
-
-    NodeVarComm(this->grid_.part, this->added_mass, 0);
-
-    // --- Transfet variables to (n+α_f) time interlevel ---
+    // --- Velocity at the generalized-alpha evaluation time ---
     const double af = this->fluid_.integrator_.alpha_f;
     const double af0 = 1.0e0 - af;
 
-    std::vector<double> nvel_af(cmesh.nodec * 3), npres_af(cmesh.nodec);
+    std::vector<double> nvel_af(cmesh.nodec * 3);
     for (int n = 0; n < cmesh.nodec * 3; n++) { //
         nvel_af[n] = af0 * this->fluid_.nvel[n] + af * this->fluid_.nvel_k[n];
-    }
-    for (int n = 0; n < cmesh.nodec; n++) { //
-        npres_af[n] = af0 * this->fluid_.npres[n] + af * this->fluid_.npres_k[n];
     }
     // -----------------------------------------------------
 
@@ -311,6 +290,7 @@ void MPMFEMBlockFSI::CalFSIForce() {
             std::array<double, 3> xyp = this->fluid_.coord[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
 
+            std::array<double, 3> grad_phi{};
             double phi_k = 0.0e0, pres_k = 0.0e0;
             std::array<std::array<double, 3>, 3> grad_vel_k{};
             for (int ni = 0; ni < nenode; ni++) {
@@ -321,8 +301,9 @@ void MPMFEMBlockFSI::CalFSIForce() {
                 double dsfi3 = dsf[ni][2];
                 // --- Interface funtion ---
                 phi_k += sfi * this->fluid_.nphi[nid];
+                for (int d = 0; d < 3; ++d) { grad_phi[d] += dsf[ni][d] * this->solid_.nphi[nid]; }
                 // --- Pressure ---
-                pres_k += sfi * npres_af[nid];
+                pres_k += sfi * this->fluid_.npres_k[nid];
                 // --- Gradient of velocity ---
                 grad_vel_k[0][0] += dsfi1 * nvel_af[nid + cmesh.nuc];
                 grad_vel_k[0][1] += dsfi2 * nvel_af[nid + cmesh.nuc];
@@ -335,7 +316,6 @@ void MPMFEMBlockFSI::CalFSIForce() {
                 grad_vel_k[2][2] += dsfi3 * nvel_af[nid + cmesh.nwc];
             }
 
-            double rhof = phi_k * this->fluid_.rhol + (1.0e0 - phi_k) * this->fluid_.rhog;
             double rmuf = phi_k * this->fluid_.rmul + (1.0e0 - phi_k) * this->fluid_.rmug;
 
             // --- Stress ---
@@ -345,19 +325,12 @@ void MPMFEMBlockFSI::CalFSIForce() {
                 sts_k[i][i] -= pres_k;
             }
 
-            for (int ni = 0; ni < nenode; ni++) {
-                int nid = ncm[ni];
-                double sfi = sf[ni];
-                double dsfi1 = dsf[ni][0];
-                double dsfi2 = dsf[ni][1];
-                double dsfi3 = dsf[ni][2];
-
-                this->nfsi_force[nid + cmesh.nuc] +=
-                    G_Weight * this->solid_.nphi[nid] * (dsfi1 * sts_k[0][0] + dsfi2 * sts_k[0][1] + dsfi3 * sts_k[0][2]);
-                this->nfsi_force[nid + cmesh.nvc] +=
-                    G_Weight * this->solid_.nphi[nid] * (dsfi1 * sts_k[1][0] + dsfi2 * sts_k[1][1] + dsfi3 * sts_k[1][2]);
-                this->nfsi_force[nid + cmesh.nwc] +=
-                    G_Weight * this->solid_.nphi[nid] * (dsfi1 * sts_k[2][0] + dsfi2 * sts_k[2][1] + dsfi3 * sts_k[2][2]);
+            const std::array<double, 3> stress_gradient = {DotVec3(sts_k[0], grad_phi), DotVec3(sts_k[1], grad_phi),
+                                                           DotVec3(sts_k[2], grad_phi)};
+            for (int ni = 0; ni < nenode; ++ni) {
+                for (int d = 0; d < 3; ++d) {
+                    this->nfsi_force[ncm[ni] + d * cmesh.nodec] += G_Weight * sf[ni] * stress_gradient[d];
+                }
             }
             pid = this->fluid_.idp2p[pid];
         }
@@ -366,7 +339,7 @@ void MPMFEMBlockFSI::CalFSIForce() {
     NodeVarComm(this->grid_.part, this->nfsi_force, {cmesh.nuc, cmesh.nvc, cmesh.nwc});
 
     for (int n = 0; n < cmesh.nodec; n++) {
-        if (this->solid_.nphi[n] < this->phi_cut) {
+        if (this->solid_.nphi[n] <= this->phi_cut) {
             this->nfsi_force[n + cmesh.nuc] = 0.0e0;
             this->nfsi_force[n + cmesh.nvc] = 0.0e0;
             this->nfsi_force[n + cmesh.nwc] = 0.0e0;
@@ -376,37 +349,10 @@ void MPMFEMBlockFSI::CalFSIForce() {
     return;
 }
 
-double FSISolid::ComputeNRLumpedMassMat(int pid, double sfi) const noexcept {
-
-    double emd = implicitmpm::ImplicitSolidMPM::ComputeNRLumpedMassMat(pid, sfi);
-    emd += this->implicit_.integrator_.da_du * sfi * this->fsi_.fluid_.rhol * this->vol[pid];
-
-    return emd;
-}
-
-std::array<double, 3> FSISolid::ComputeExternalForce(int pid, double sfi, const TimeState &ts) const noexcept {
-    const RunParams &params = this->params_;
-
-    double fx = params.bb[0] * ts.facl;
-    double fy = params.bb[1] * ts.facl;
-    double fz = params.bb[2] * ts.facl;
-
-    std::array<double, 3> nfext;
-    nfext[0] = sfi * ((this->mass[pid] + this->vol[pid] * this->fsi_.fluid_.rhol) * fx + this->trac_force[pid][0]);
-    nfext[1] = sfi * ((this->mass[pid] + this->vol[pid] * this->fsi_.fluid_.rhol) * fy + this->trac_force[pid][1]);
-    nfext[2] = sfi * ((this->mass[pid] + this->vol[pid] * this->fsi_.fluid_.rhol) * fz + this->trac_force[pid][2]);
-
-    return nfext;
-}
-
 void FSISolid::AddInertialForceToRHS(CrsMat &mat, const std::vector<double> &naccel, const std::vector<int> &offsets) {
     const ControlMesh &cmesh = this->grid_.cmesh;
 
-    for (int n = 0; n < cmesh.nodec; n++) {
-        mat.b_rhs[n + offsets[0]] -= (this->nmass[n] + this->fsi_.added_mass[n]) * naccel[n + cmesh.nuc];
-        mat.b_rhs[n + offsets[1]] -= (this->nmass[n] + this->fsi_.added_mass[n]) * naccel[n + cmesh.nvc];
-        mat.b_rhs[n + offsets[2]] -= (this->nmass[n] + this->fsi_.added_mass[n]) * naccel[n + cmesh.nwc];
-    }
+    ImplicitSolidMPM::AddInertialForceToRHS(mat, naccel, offsets);
 
     for (int n = 0; n < cmesh.nodec; n++) {
         // --- FSI force ---
@@ -416,4 +362,66 @@ void FSISolid::AddInertialForceToRHS(CrsMat &mat, const std::vector<double> &nac
     }
 
     return;
+}
+
+void FSIFluid::AssembleSystem(CrsMat &mat, const std::vector<double> &adv_vel, const TimeState &ts) {
+    const double bulk_modulus = this->fsi_.solid_.bulk_modulus_;
+    if (bulk_modulus == 0.0e0) {
+        StabilizedFEM::AssembleSystem(mat, adv_vel, ts);
+        return;
+    }
+
+    const Mesh &mesh = this->grid_.mesh;
+    const RunParams &params = this->params_;
+    const std::vector<int> offsets = this->RHSOffsets();
+    double weight = mesh.dxy[0] * mesh.dxy[1] * mesh.dxy[2] / (params.npxye[0] * params.npxye[1] * params.npxye[2]);
+
+    int nenode;
+    std::vector<int> ncm;
+    std::vector<double> sf;
+    std::vector<std::array<double, 3>> dsf;
+
+    for (int m = 0; m < mesh.nelem; m++) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
+            MakeSF(this->grid_, m, this->coord[pid], ncm, nenode, sf, dsf);
+
+            double phi_s = 0.0e0, phi_f = 0.0e0, dp = 0.0e0;
+            for (int ni = 0; ni < nenode; ni++) {
+                int nid = ncm[ni];
+                double sfi = sf[ni];
+                phi_s += sfi * this->fsi_.solid_.nphi[nid];
+                phi_f += sfi * this->nphi[nid];
+                dp += sfi * (this->npres_k[nid] - this->npres[nid]);
+            }
+
+            double rhof = phi_f * this->rhol + (1.0e0 - phi_f) * this->rhog;
+            double cp = weight * phi_s / (bulk_modulus * params.dt);
+            double cv = cp * rhof * this->tau_lsic[m];
+            for (int ni = 0; ni < nenode; ni++) {
+                int nid = ncm[ni];
+                double sfi = sf[ni];
+                double dsfi1 = dsf[ni][0];
+                double dsfi2 = dsf[ni][1];
+                double dsfi3 = dsf[ni][2];
+
+                int ncol = 0;
+                for (int nj = 0; nj < nenode; nj++) {
+                    int njd = ncm[nj];
+                    double sfj = sf[nj];
+                    int ida = mat.FindIndex(nid, njd, ncol);
+                    mat.amat[ida + mat.block_id[this->blocks[3]]] += cv * dsfi1 * sfj;
+                    mat.amat[ida + mat.block_id[this->blocks[7]]] += cv * dsfi2 * sfj;
+                    mat.amat[ida + mat.block_id[this->blocks[11]]] += cv * dsfi3 * sfj;
+                    mat.amat[ida + mat.block_id[this->blocks[15]]] += cp * sfi * sfj;
+                }
+                mat.b_rhs[nid + offsets[0]] -= cv * dsfi1 * dp;
+                mat.b_rhs[nid + offsets[1]] -= cv * dsfi2 * dp;
+                mat.b_rhs[nid + offsets[2]] -= cv * dsfi3 * dp;
+                mat.b_rhs[nid + offsets[3]] -= cp * sfi * dp;
+            }
+        }
+    }
+
+    // Standard fluid assembly also sums the combined RHS across ranks.
+    StabilizedFEM::AssembleSystem(mat, adv_vel, ts);
 }

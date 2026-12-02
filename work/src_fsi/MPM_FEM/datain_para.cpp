@@ -1,4 +1,5 @@
 #include <fstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,21 @@ using namespace implicitmpm;
 using namespace stabilizedfem;
 
 using namespace mpmfemblockfsi;
+
+void FSISolid::SetBulkModulus() {
+    const auto &materials = this->materials_;
+
+    for (int n = 0; n < materials.nmat; n++) {
+        if (materials.iprop[n] == -1) continue;
+
+        const bool mooney_rivlin = materials.iprop[n] == 3;
+        if (materials.nprop[n] < (mooney_rivlin ? 3 : 2)) throw std::runtime_error("Missing solid material parameters.");
+        const auto &prop = materials.mat_prop[n];
+        this->bulk_modulus_ = mooney_rivlin ? prop[2] : prop[0] / (3.0e0 * (1.0e0 - 2.0e0 * prop[1]));
+        if (!(this->bulk_modulus_ > 0.0e0)) throw std::runtime_error("FSI bulk modulus must be positive.");
+        return;
+    }
+}
 
 void MPMFEMBlockFSI::DataInput(Grid &grid, RunParams &params) {
 
@@ -81,6 +97,8 @@ void MPMFEMBlockFSI::DataInput(Grid &grid, RunParams &params) {
         for (int i = 0; i < this->solid_.materials_.nprop[n]; i++) { infile >> this->solid_.materials_.mat_prop[n][i]; }
         infile.ignore(1000, '\n');
     }
+
+    this->solid_.SetBulkModulus();
 
     infile.ignore(1000, '\n');
     for (int i = 0; i < 3; i++) infile >> params.bb[i];
