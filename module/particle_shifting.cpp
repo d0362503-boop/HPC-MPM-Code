@@ -293,18 +293,37 @@ std::vector<std::array<double, 3>> MaterialPoint::PairwiseRepulsivePST(const std
 
     // -------------------------------------------------------------------------
     // 5. Grid volume-fraction shift (Fickian shift, Lind et al. 2012)
-    //    C_i = (nvof_i + nvof_solid_i) / nvol_i from the step-start P2G; d = -alpha dx^2 grad E.
-    //    Counting the solid volume makes fluid packed against a solid over-full, so it is pushed away.
-    //    Only the excess E = max(C - 1, 0) acts: under-filled regions (free surface) do not attract.
     // -------------------------------------------------------------------------
     const ControlMesh &cmesh = this->grid_.cmesh;
     constexpr double alpha_grid = 0.5e0;
+    constexpr double c_air = 0.25e0;
+    constexpr int surface_buffer = 1;
     const double grid_coef = -alpha_grid * mesh.dxy[0] * mesh.dxy[0];
 
     std::vector<double> conc(cmesh.nodec, 0.0e0);
     for (int i = 0; i < cmesh.nodec; i++) {
         const double vof = this->nvof[i] + (nvof_solid.empty() ? 0.0e0 : nvof_solid[i]);
         if (cmesh.nvol[i] > 0.0e0) { conc[i] = vof / cmesh.nvol[i]; }
+    }
+
+    std::vector<double> near_surface(cmesh.nodec, 0.0e0);
+    for (int m = 0; m < mesh.nelem; m++) {
+        int nair = 0;
+        for (const int n : cmesh.ncc[m]) { nair += conc[n] < c_air ? 1 : 0; }
+        if (3 * nair < static_cast<int>(cmesh.ncc[m].size())) { continue; }
+        for (const int n : cmesh.ncc[m]) { near_surface[n] = 1.0e0; }
+    }
+    NodeVarComm(part, near_surface, 0);
+    for (int layer = 0; layer < surface_buffer; layer++) {
+        std::vector<double> grown(cmesh.nodec, 0.0e0);
+        for (int m = 0; m < mesh.nelem; m++) {
+            bool touches = false;
+            for (const int n : cmesh.ncc[m]) { touches = touches || near_surface[n] > 0.0e0; }
+            if (!touches) { continue; }
+            for (const int n : cmesh.ncc[m]) { grown[n] = 1.0e0; }
+        }
+        NodeVarComm(part, grown, 0);
+        near_surface.swap(grown);
     }
 
     int nenode;
@@ -315,11 +334,21 @@ std::vector<std::array<double, 3>> MaterialPoint::PairwiseRepulsivePST(const std
         int pid = this->idepf[m];
         while (pid != -1) {
             MakeSF(this->grid_, m, this->coord[pid], ncm, nenode, sf, dsf);
-            std::array<double, 3> grad_e{};
+            bool near_air = false;
+            double conc_p = 0.0e0;
+            std::array<double, 3> grad_signed{}, grad_excess{};
             for (int ni = 0; ni < nenode; ni++) {
-                const double e = std::max(conc[ncm[ni]] - 1.0e0, 0.0e0);
-                for (int i = 0; i < 3; i++) { grad_e[i] += dsf[ni][i] * e; }
+                near_air = near_air || near_surface[ncm[ni]] > 0.0e0;
+                conc_p += sf[ni] * conc[ncm[ni]];
+                const double e_signed = conc[ncm[ni]] - 1.0e0;
+                const double e_excess = std::max(e_signed, 0.0e0);
+                for (int i = 0; i < 3; i++) {
+                    grad_signed[i] += dsf[ni][i] * e_signed;
+                    grad_excess[i] += dsf[ni][i] * e_excess;
+                }
             }
+            const bool donor = !near_air && conc_p >= 1.0e0;
+            const std::array<double, 3> &grad_e = donor ? grad_signed : grad_excess;
             for (int i = 0; i < 3; i++) { disp_corr[pid][i] += grid_coef * grad_e[i]; }
             pid = this->idp2p[pid];
         }

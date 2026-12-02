@@ -392,7 +392,10 @@ class MaterialPoint {
      * "Preserving Fluid Sheets with Adaptively Sampled Anisotropic Particles,"
      * IEEE Transactions on Visualization and Computer Graphics, 2012, Sec. 5.2, Eq. (18),
      * and a Fickian grid term -alpha dx^2 grad E (Lind et al., J. Comput. Phys. 231, 2012),
-     * where C = (nvof + nvof_solid) / nvol from the step-start P2G (alpha = 0.5) and E = max(C - 1, 0).
+     * where C = (nvof + nvof_solid) / nvol from the step-start P2G (alpha = 0.5). Interior particles use
+     * E = C - 1; particles touching the near-surface band use E = max(C - 1, 0). The band is the control points
+     * of elements with at least a third of their control points below C = 0.25, grown by one element ring.
+     * An interior particle uses the signed E only when C interpolated to it is at least 1 (a donor).
      * Wall-ward normal components are removed near domain faces, then the shift is limited
      * to |displ| / 10.
      *

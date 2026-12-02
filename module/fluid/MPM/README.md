@@ -173,8 +173,15 @@ Two particle-shifting strategies are implemented in `module/particle_shifting.cp
 
 - **`PairwiseRepulsivePST()`** — currently active in `Node2Particle`.  It adds a grid term
   `-alpha dx^2 grad E` with `C = (nvof + nvof_solid)/nvol` (Fickian shifting after Lind et al. 2012,
-  `alpha = 0.5`) and the excess `E = max(C - 1, 0)`, so over-packed regions push particles out while
-  under-filled regions (the free surface) do not pull them in.  In MPM-MPM FSI `nvof_solid` is copied from the solid's step-start P2G
+  `alpha = 0.5`).  Interior particles use the signed `E = C - 1`, so over-packed regions push particles
+  out and under-filled regions pull them in.  Near the free surface, where `C < 1` even for nominal
+  packing, only `E = max(C - 1, 0)` acts, so the bulk is not drawn toward the surface.  An element is a
+  surface element when at least a third of its control points have `C < 0.25` (one under-filled point
+  is not enough); the near-surface band is the control points of surface elements grown by one element
+  ring (`surface_buffer = 1`), and a particle with any support point in the band uses the excess form.
+  An interior particle uses the signed form only when `C` interpolated to it is at least 1 (a donor),
+  so filling an under-filled region never thins its surroundings below nominal packing.
+  In MPM-MPM FSI `nvof_solid` is copied from the solid's step-start P2G
   volume in `BeginNewtonStep`, so fluid packed against the solid is pushed away from it; in
   fluid-only runs it stays empty and counts as zero.  Near domain faces only wall-ward normal components are removed; the
   total shift is limited to `|displ|/10`.  The pairwise part:  Computes a pairwise repulsive correction between neighboring particles within a local support radius and returns a correction displacement.  It uses a uniform spatial-hash grid with cell size `dxy` and a 3×3×3 cell neighbor search to avoid the $O(N^2)$ all-pairs cost; per-particle `support = cbrt(vol[ip])` is still used for the actual distance filter and for deciding which boundary particles to send as MPI ghosts.
