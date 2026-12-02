@@ -125,11 +125,9 @@ void SolidMaterialPointBase::DetermineRigidBC() {
     VectorAssign(cmesh.nodec, this->nvof);
     VectorAssign(cmesh.nodec * 3, this->nrigid_normal);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             if (this->materials_.iprop[this->matid[pid]] == -1) {
-                std::array<double, 3> xyp = {this->coord[pid][0], this->coord[pid][1], this->coord[pid][2]};
-                MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
+                MakeSF(this->grid_, m, this->coord[pid], ncm, nenode, sf, dsf);
                 for (int ni = 0; ni < nenode; ni++) {
                     int nid = ncm[ni];
                     double sfi = sf[ni];
@@ -142,7 +140,6 @@ void SolidMaterialPointBase::DetermineRigidBC() {
                     this->nrigid_normal[nid + cmesh.nwc] += dsfi3 * this->mass[pid];
                 }
             }
-            pid = this->idp2p[pid];
         }
     }
 

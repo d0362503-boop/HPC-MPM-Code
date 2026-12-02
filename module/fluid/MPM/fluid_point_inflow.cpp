@@ -149,9 +149,9 @@ void StabilizedMPM::GenerateInflowParticlesFilledMesh(int dir, MaterialPoint &if
 
     for (int m = 0; m < infbc.ibc; m++) {
         int ie = infbc.nbc[m];
-        int pid = this->idepf[ie];
+        int first_pid = this->idepf[ie];
 
-        if (pid == -1) continue;
+        if (first_pid == -1) continue;
 
         const std::array<int, 3> ie_indices = IndexToIJK(ie, mesh.xyelem);
 
@@ -160,7 +160,7 @@ void StabilizedMPM::GenerateInflowParticlesFilledMesh(int dir, MaterialPoint &if
 
         int sign = this->GetInflowSign(dir, ie_indices[dir]);
 
-        while (pid != -1) {
+        for (int pid = first_pid; pid != -1; pid = this->idp2p[pid]) {
             for (int i = 0; i < 3; i++) {
                 xyr[i] = this->coord[pid][i] - mesh.xymin[i];
                 iexp[i] = static_cast<int>(std::floor(xyr[i] / mesh.dxy[i]));
@@ -204,7 +204,6 @@ void StabilizedMPM::GenerateInflowParticlesFilledMesh(int dir, MaterialPoint &if
                     ifp.num++;
                 }
             }
-            pid = this->idp2p[pid];
         }
     }
 

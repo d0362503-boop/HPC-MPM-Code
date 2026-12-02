@@ -31,8 +31,7 @@ std::vector<std::array<double, 3>> MaterialPoint::DeltaCorrectionPST() const {
     std::vector<std::array<double, 3>> dsf;
     std::vector<std::array<double, 3>> geup(this->num);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             std::array<double, 3> xyp = this->coord[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
             for (int ni = 0; ni < nenode; ni++) {
@@ -44,7 +43,6 @@ std::vector<std::array<double, 3>> MaterialPoint::DeltaCorrectionPST() const {
                 geup[pid][1] += dsfi2 * nei[nid];
                 geup[pid][2] += dsfi3 * nei[nid];
             }
-            pid = this->idp2p[pid];
         }
     }
 
@@ -253,13 +251,8 @@ std::vector<std::array<double, 3>> MaterialPoint::PairwiseRepulsivePST(const std
                     if (nz < 0 || nz >= ncells[2]) { continue; }
 
                     int cell_id = nx + ny * ncells[0] + nz * ncells[0] * ncells[1];
-                    int jp = cell_head[cell_id];
-
-                    while (jp != -1) {
-                        if (jp == ip) {
-                            jp = next_particle[jp];
-                            continue;
-                        }
+                    for (int jp = cell_head[cell_id]; jp != -1; jp = next_particle[jp]) {
+                        if (jp == ip) { continue; }
 
                         const std::array<double, 3> &pj = (jp < this->num) ? this->coord[jp] : bufr[jp - this->num];
 
@@ -276,8 +269,6 @@ std::vector<std::array<double, 3>> MaterialPoint::PairwiseRepulsivePST(const std
                             sum[1] += ddy * inv_norm * smooth_weight;
                             sum[2] += ddz * inv_norm * smooth_weight;
                         }
-
-                        jp = next_particle[jp];
                     }
                 }
             }

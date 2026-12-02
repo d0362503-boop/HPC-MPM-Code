@@ -28,8 +28,7 @@ void StabilizedFEM::Particle2NodePhi() {
         std::vector<double> sf;
         std::vector<std::array<double, 3>> dsf;
 
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             std::array<double, 3> xyp = {this->coord[pid][0], this->coord[pid][1], this->coord[pid][2]};
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
             for (int ni = 0; ni < nenode; ni++) {
@@ -38,7 +37,6 @@ void StabilizedFEM::Particle2NodePhi() {
                 this->nvof[nid] += sfi * volp;
                 this->nphi[nid] += sfi * this->phi[pid] * volp;
             }
-            pid = this->idp2p[pid];
         }
     }
 

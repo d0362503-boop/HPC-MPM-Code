@@ -285,8 +285,7 @@ void MPMFEMBlockFSI::CalFSIForce() {
 
     VectorAssign(cmesh.nodec * 3, this->nfsi_force);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->fluid_.idepf[m];
-        while (pid != -1) {
+        for (int pid = this->fluid_.idepf[m]; pid != -1; pid = this->fluid_.idp2p[pid]) {
             std::array<double, 3> xyp = this->fluid_.coord[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
 
@@ -332,7 +331,6 @@ void MPMFEMBlockFSI::CalFSIForce() {
                     this->nfsi_force[ncm[ni] + d * cmesh.nodec] += G_Weight * sf[ni] * stress_gradient[d];
                 }
             }
-            pid = this->fluid_.idp2p[pid];
         }
     }
 

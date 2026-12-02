@@ -56,7 +56,6 @@ void StabilizedMPM::CommitNodalPressure() {
     return;
 }
 
-
 void StabilizedMPM::SolveNS(const TimeState &ts) {
 
     SolveNewton(*this, ts, this->max_NR_it);
@@ -128,10 +127,8 @@ void StabilizedMPM::MakeNSStabCoeff(const std::vector<double> &nvel_k) {
     VectorAssign(this->num, this->tau_pspg);
     VectorAssign(this->num, this->tau_lsic);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
-            std::array<double, 3> xyp = this->coord[pid];
-            MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
+            MakeSF(this->grid_, m, this->coord[pid], ncm, nenode, sf, dsf);
 
             double uu = 0.0e0, vv = 0.0e0, ww = 0.0e0;
             for (int ni = 0; ni < nenode; ni++) {
@@ -172,7 +169,6 @@ void StabilizedMPM::MakeNSStabCoeff(const std::vector<double> &nvel_k) {
                 this->tau_pspg[pid] = tau / this->rho;
                 this->tau_lsic[pid] = tau * uvw * this->rho;
             }
-            pid = this->idp2p[pid];
         }
     }
 
@@ -220,10 +216,8 @@ void StabilizedMPM::AssembleSystem(CrsMat &mat, const std::vector<double> &nvel_
     std::vector<std::array<double, 3>> dsf;
 
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
-            std::array<double, 3> xyp = this->coord[pid];
-            MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
+            MakeSF(this->grid_, m, this->coord[pid], ncm, nenode, sf, dsf);
 
             double t1 = this->tau_pspg[pid];
             double t2 = this->tau_lsic[pid];
@@ -365,7 +359,6 @@ void StabilizedMPM::AssembleSystem(CrsMat &mat, const std::vector<double> &nvel_
                 mat.b_rhs[nid + offsets[2]] -= (RHS_G[2] + RHS_S[2]);
                 mat.b_rhs[nid + offsets[3]] -= (RHS_G[3] + RHS_S[3]);
             }
-            pid = this->idp2p[pid];
         }
     }
 

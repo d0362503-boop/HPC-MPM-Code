@@ -27,8 +27,7 @@ void ExplicitSolidMPM::Particle2Node(const TimeState &ts) {
     VectorAssign(cmesh.nodec * 3, this->nmome);
     VectorAssign(cmesh.nodec * 3, this->nforce);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             std::array<double, 3> xyp = this->coord[pid];
             std::array<double, 6> sts = this->stress[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
@@ -44,7 +43,6 @@ void ExplicitSolidMPM::Particle2Node(const TimeState &ts) {
                 this->nforce[nid + cmesh.nvc] += nfint[1] + nfext[1];
                 this->nforce[nid + cmesh.nwc] += nfint[2] + nfext[2];
             }
-            pid = this->idp2p[pid];
         }
     }
 
@@ -79,8 +77,7 @@ void ExplicitSolidMPM::DoMUSL(const TimeState &ts) {
 
     VectorAssign(cmesh.nodec * 3, this->nmome);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             std::array<double, 3> xyp = this->coord[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
             for (int ni = 0; ni < nenode; ni++) {
@@ -88,7 +85,6 @@ void ExplicitSolidMPM::DoMUSL(const TimeState &ts) {
                 double sfi = sf[ni];
                 this->VelP2G(pid, nid, sfi);
             }
-            pid = this->idp2p[pid];
         }
     }
 
@@ -134,8 +130,7 @@ void ExplicitSolidMPM::G2PVelocity() {
 
     // --- G2P: velocity update (PIC/TPIC/APIC/FLIP) ---
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             std::array<double, 3> xyp = this->coord[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
             std::array<std::array<double, 3>, 3> ADp{};
@@ -150,7 +145,6 @@ void ExplicitSolidMPM::G2PVelocity() {
                 if (this->solswitch == MapScheme::APIC) { this->apic.DmatG2P(pid, nid, sfi, this->coord, ADp); }
             }
             if (this->solswitch == MapScheme::APIC) { this->apic.InvDmatG2P(pid, ADp); }
-            pid = this->idp2p[pid];
         }
     }
 
@@ -175,15 +169,12 @@ void ExplicitSolidMPM::UpdateDeformationGradient() {
     std::vector<double> det_delta_def_grad(this->num, 0.0e0);
     VectorAssign(this->num, this->delta_def_grad);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             std::array<double, 3> xyp = this->coord[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
 
             this->UpdateDefGrad(pid, nenode, 1.0e0, ncm, sf, dsf, this->delta_def_grad, this->def_grad);
             det_delta_def_grad[pid] = DetMat3(this->delta_def_grad[pid]);
-
-            pid = this->idp2p[pid];
         }
     }
 
@@ -207,8 +198,7 @@ void ExplicitSolidMPM::UpdateParticlePositionAndStress() {
     // --- Particle coordinate / volume / stress update ---
     const bool has_shift = !disp_corr.empty();
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             std::array<double, 3> xyp = this->coord[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
 
@@ -231,8 +221,6 @@ void ExplicitSolidMPM::UpdateParticlePositionAndStress() {
                 this->UpdateVolume(pid, this->det_def_grad[pid]);
                 this->UpdateConstitutiveModel(pid, this->stress, this->det_def_grad, this->def_grad, this->delta_def_grad);
             }
-
-            pid = this->idp2p[pid];
         }
     }
 

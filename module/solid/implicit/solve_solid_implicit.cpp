@@ -156,8 +156,7 @@ void ImplicitSolidMPM::AssembleSystem(CrsMat &mat, const std::vector<double> &na
     VectorAssign(this->num, delta_def_grad);
     VectorAssign(this->num, def_grad_NR);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             std::array<double, 3> xyp = this->coord[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
 
@@ -221,7 +220,6 @@ void ImplicitSolidMPM::AssembleSystem(CrsMat &mat, const std::vector<double> &na
                 mat.b_rhs[nid + offsets[1]] += nfint[1] + nfext[1];
                 mat.b_rhs[nid + offsets[2]] += nfint[2] + nfext[2];
             }
-            pid = this->idp2p[pid];
         }
     }
 

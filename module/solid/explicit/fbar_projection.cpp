@@ -23,8 +23,7 @@ void ExplicitSolidMPM::ComputeDefGradBar(const std::vector<std::array<std::array
     // --- Step 1: project uncorrected new Jacobian (weighted by particle volume) to control points ---
     std::vector<double> nJbar(cmesh.nodec, 0.0e0);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             const double J_new = this->det_def_grad_bar[pid] * det_delta_def_grad[pid];
             const double J_new_vol = J_new * this->mass[pid];
 
@@ -35,7 +34,6 @@ void ExplicitSolidMPM::ComputeDefGradBar(const std::vector<std::array<std::array
                 const double sfi = sf[ni];
                 nJbar[nid] += sfi * J_new_vol;
             }
-            pid = this->idp2p[pid];
         }
     }
 
@@ -45,8 +43,7 @@ void ExplicitSolidMPM::ComputeDefGradBar(const std::vector<std::array<std::array
 
     // --- Step 2: interpolate corrected Jacobian and update F-bar deformation gradient ---
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             std::array<double, 3> xyp = this->coord[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
 
@@ -74,8 +71,6 @@ void ExplicitSolidMPM::ComputeDefGradBar(const std::vector<std::array<std::array
             this->def_grad_bar[pid] = F_bar;
             this->det_def_grad_bar[pid] = Jbar;
             this->delta_def_grad_bar[pid] = dF;
-
-            pid = this->idp2p[pid];
         }
     }
 

@@ -83,10 +83,8 @@ void MaterialPoint::CalNodalUnitNormal() {
 
     VectorAssign(cmesh.nodec * 3, this->nnormal);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
-            std::array<double, 3> xyp = this->coord[pid];
-            MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
+            MakeSF(this->grid_, m, this->coord[pid], ncm, nenode, sf, dsf);
             for (int ni = 0; ni < nenode; ni++) {
                 int nid = ncm[ni];
                 double dsfi1 = dsf[ni][0];
@@ -96,7 +94,6 @@ void MaterialPoint::CalNodalUnitNormal() {
                 this->nnormal[nid + cmesh.nvc] += dsfi2 * this->mass[pid];
                 this->nnormal[nid + cmesh.nwc] += dsfi3 * this->mass[pid];
             }
-            pid = this->idp2p[pid];
         }
     }
 
@@ -132,8 +129,7 @@ void MaterialPoint::CalPointUnitNormal(std::vector<std::array<double, 3>> &parti
     VectorAssign(this->num, particle_normal);
     VectorAssign(this->num, surface_weight);
     for (int m = 0; m < mesh.nelem; m++) {
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             MakeSF(this->grid_, m, this->coord[pid], ncm, nenode, sf, dsf);
 
             for (int ni = 0; ni < nenode; ni++) {
@@ -149,8 +145,6 @@ void MaterialPoint::CalPointUnitNormal(std::vector<std::array<double, 3>> &parti
             const std::array<double, 3> normal = particle_normal[pid];
             double normal_norm = NormVec3(normal);
             for (int i = 0; i < 3; i++) { particle_normal[pid][i] /= normal_norm; }
-
-            pid = this->idp2p[pid];
         }
     }
 
@@ -183,4 +177,3 @@ MaterialPoint::ComputeDeltaDefGrad(const std::vector<int> &nc, int nenode, //
 
     return ddg;
 }
-

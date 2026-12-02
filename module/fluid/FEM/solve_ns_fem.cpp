@@ -224,8 +224,7 @@ void StabilizedFEM::AssembleSystem(CrsMat &mat, const std::vector<double> &adv_v
         double t1 = this->tau_supg[m];
         double t2 = this->tau_lsic[m];
 
-        int pid = this->idepf[m];
-        while (pid != -1) {
+        for (int pid = this->idepf[m]; pid != -1; pid = this->idp2p[pid]) {
             std::array<double, 3> xyp = this->coord[pid];
             MakeSF(this->grid_, m, xyp, ncm, nenode, sf, dsf);
 
@@ -377,7 +376,6 @@ void StabilizedFEM::AssembleSystem(CrsMat &mat, const std::vector<double> &adv_v
                 mat.b_rhs[nid + offsets[2]] += fg * fz;
                 mat.b_rhs[nid + offsets[3]] += fp;
             }
-            pid = this->idp2p[pid];
         }
     }
 
