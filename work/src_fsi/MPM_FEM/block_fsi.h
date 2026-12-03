@@ -46,7 +46,7 @@ class FSIFluid : public stabilizedfem::StabilizedFEM {
 
 class FSISolid : public implicitmpm::ImplicitSolidMPM {
   public:
-    MPMFEMBlockFSI &fsi_; // Reference back to the FSI coordinator
+    MPMFEMBlockFSI &fsi_;         // Reference back to the FSI coordinator
     double bulk_modulus_ = 0.0e0; // solid bulk modulus (Pa)
 
     /**
@@ -80,7 +80,7 @@ class MPMFEMBlockFSI {
 
     // Block-iteration control
     static constexpr int max_block_iter = 50;
-    static constexpr double phi_cut = 0.15e0;
+    static constexpr double phi_cut = 0.25e0;
     double relax_omega = 0.1e0;
     static constexpr double tol_ref = 1.0e-3;
     static constexpr double tol_abs = 1.0e-6;
