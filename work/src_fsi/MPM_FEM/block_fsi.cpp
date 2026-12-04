@@ -336,13 +336,13 @@ void MPMFEMBlockFSI::CalFSIForce() {
 
     NodeVarComm(this->grid_.part, this->nfsi_force, {cmesh.nuc, cmesh.nvc, cmesh.nwc});
 
-    for (int n = 0; n < cmesh.nodec; n++) {
-        if (this->solid_.nphi[n] <= this->phi_cut) {
-            this->nfsi_force[n + cmesh.nuc] = 0.0e0;
-            this->nfsi_force[n + cmesh.nvc] = 0.0e0;
-            this->nfsi_force[n + cmesh.nwc] = 0.0e0;
-        }
-    }
+    // for (int n = 0; n < cmesh.nodec; n++) {
+    //     if (this->solid_.nphi[n] <= this->phi_cut) {
+    //         this->nfsi_force[n + cmesh.nuc] = 0.0e0;
+    //         this->nfsi_force[n + cmesh.nvc] = 0.0e0;
+    //         this->nfsi_force[n + cmesh.nwc] = 0.0e0;
+    //     }
+    // }
 
     return;
 }
